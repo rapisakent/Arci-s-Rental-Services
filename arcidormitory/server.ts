@@ -4,8 +4,8 @@ import cookieParser from 'cookie-parser';
 import crypto from 'crypto';
 import express from 'express';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
-import { createServer as createViteServer } from 'vite';
 import { z } from 'zod';
 import {
   AuthenticatedRequest,
@@ -57,7 +57,10 @@ const app = express();
 app.set('trust proxy', 1);
 app.use(cookieParser());
 
-const UPLOADS_DIR = path.resolve(process.cwd(), 'data', 'uploads');
+const IS_VERCEL = Boolean(process.env.VERCEL);
+const UPLOADS_DIR = IS_VERCEL
+  ? path.join(os.tmpdir(), 'arcis-data', 'uploads')
+  : path.resolve(process.cwd(), 'data', 'uploads');
 const ROOMS_UPLOAD_DIR = path.join(UPLOADS_DIR, 'rooms');
 const PROOFS_UPLOAD_DIR = path.join(UPLOADS_DIR, 'proofs');
 const QR_UPLOAD_DIR = path.join(UPLOADS_DIR, 'qr');
@@ -1365,7 +1368,7 @@ app.get('/api/auth/me', (req, res) => {
 
 app.post('/api/auth/logout', (req, res) => {
   const bearerToken = extractBearer(req);
-  if (!bearerToken && !isAllowedRequestOrigin(req.headers.origin)) {
+  if (!bearerToken && !isAllowedRequestOrigin(req.headers.origin, req.get('x-forwarded-host') || req.get('host'))) {
     res.status(403).json({ error: 'Forbidden origin.' });
     return;
   }
@@ -3125,6 +3128,7 @@ async function startServer() {
   const isProd = process.env.NODE_ENV === 'production';
 
   if (!isProd) {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
@@ -3153,4 +3157,9 @@ async function startServer() {
   });
 }
 
-startServer();
+if (!IS_VERCEL) {
+  void startServer();
+}
+
+export { app };
+export default app;
