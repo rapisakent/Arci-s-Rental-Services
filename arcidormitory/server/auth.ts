@@ -2,13 +2,25 @@ import crypto from 'crypto';
 import type { Request, Response, NextFunction } from 'express';
 import type { Profile, UserRole } from '../src/types';
 
-// In-memory cryptographic fallback secret when SESSION_SECRET is not provided
+// Fallback signing key: derived deterministically from server-side secrets when available
+// so serverless instances share session verification even if SESSION_SECRET isn't explicitly set.
 const EPHEMERAL_SECRET = crypto.randomBytes(32).toString('hex');
 
 function getSigningSecret(): string {
-  return process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16
-    ? process.env.SESSION_SECRET
-    : EPHEMERAL_SECRET;
+  if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16) {
+    return process.env.SESSION_SECRET;
+  }
+  const serverMaterial =
+    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ||
+    process.env.ADMIN_PASSCODE?.trim() ||
+    '';
+  if (serverMaterial) {
+    return crypto
+      .createHmac('sha256', serverMaterial)
+      .update('arcis-dormitory-session-signing-key-v1')
+      .digest('hex');
+  }
+  return EPHEMERAL_SECRET;
 }
 
 export function hashPassword(password: string): string {
