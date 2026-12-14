@@ -17,14 +17,20 @@ interface AuthCallbackViewProps {
 
 export function AuthCallbackView({ onAuthenticated, onNavigate }: AuthCallbackViewProps) {
   const handledRef = useRef(false);
+  const mountedRef = useRef(true);
   const [statusMessage, setStatusMessage] = useState('Completing your Google sign-in...');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
     if (handledRef.current) return;
     handledRef.current = true;
-
-    let active = true;
 
     async function runCallback() {
       const url = new URL(window.location.href);
@@ -42,7 +48,7 @@ export function AuthCallbackView({ onAuthenticated, onNavigate }: AuthCallbackVi
       if (oauthError) {
         clearPendingGoogleOAuthContext();
         window.history.replaceState({}, '', '/auth/callback');
-        if (active) {
+        if (mountedRef.current) {
           setErrorMessage(formatSupabaseAuthError(oauthError));
         }
         return;
@@ -52,7 +58,7 @@ export function AuthCallbackView({ onAuthenticated, onNavigate }: AuthCallbackVi
       if (!supabase) {
         clearPendingGoogleOAuthContext();
         window.history.replaceState({}, '', '/auth/callback');
-        if (active) {
+        if (mountedRef.current) {
           setErrorMessage(
             'Supabase authentication is not configured yet. Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY, or log in with email.'
           );
@@ -69,7 +75,7 @@ export function AuthCallbackView({ onAuthenticated, onNavigate }: AuthCallbackVi
 
       try {
         if (code) {
-          if (active) setStatusMessage('Exchanging Google authorization code...');
+          if (mountedRef.current) setStatusMessage('Exchanging Google authorization code...');
           const { data, error } = await supabase.auth.exchangeCodeForSession(code);
           window.history.replaceState({}, '', '/auth/callback');
           if (error || !data.session?.access_token) {
@@ -108,7 +114,7 @@ export function AuthCallbackView({ onAuthenticated, onNavigate }: AuthCallbackVi
           }
         }
 
-        if (active) setStatusMessage('Loading your resident profile...');
+        if (mountedRef.current) setStatusMessage('Loading your resident profile...');
         const session = await apiRequest<AuthSession>('/api/auth/tenant/supabase-exchange', {
           method: 'POST',
           body: {
@@ -123,7 +129,7 @@ export function AuthCallbackView({ onAuthenticated, onNavigate }: AuthCallbackVi
         clearPendingGoogleOAuthContext();
         const target =
           pending?.returnTo && pending.returnTo.startsWith('/') ? pending.returnTo : '/portal';
-        if (active) {
+        if (mountedRef.current) {
           onAuthenticated(session, target);
         }
       } catch (err) {
@@ -134,17 +140,13 @@ export function AuthCallbackView({ onAuthenticated, onNavigate }: AuthCallbackVi
         } catch {
           // ignore cleanup failure
         }
-        if (active) {
+        if (mountedRef.current) {
           setErrorMessage(formatSupabaseAuthError(err));
         }
       }
     }
 
     void runCallback();
-
-    return () => {
-      active = false;
-    };
   }, [onAuthenticated]);
 
   return (
